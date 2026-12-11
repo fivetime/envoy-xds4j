@@ -34,6 +34,7 @@ import io.envoyproxy.envoy.service.cluster.v3.ClusterDiscoveryServiceGrpc.Cluste
 import io.envoyproxy.envoy.service.discovery.v3.AggregatedDiscoveryServiceGrpc;
 import io.envoyproxy.envoy.service.discovery.v3.AggregatedDiscoveryServiceGrpc.AggregatedDiscoveryServiceStub;
 import io.envoyproxy.envoy.service.discovery.v3.DeltaDiscoveryRequest;
+import io.envoyproxy.envoy.service.discovery.v3.DeltaDiscoveryResponse;
 import io.envoyproxy.envoy.service.discovery.v3.DiscoveryRequest;
 import io.envoyproxy.envoy.service.discovery.v3.DiscoveryResponse;
 import io.envoyproxy.envoy.service.endpoint.v3.EndpointDiscoveryServiceGrpc;
@@ -104,6 +105,52 @@ public class V3DiscoveryServerTest {
 
   @Rule
   public final GrpcServerRule grpcServer = new GrpcServerRule().directExecutor();
+
+  @Test
+  public void deltaReconnectUsesInitialVersionsOncePerResourceType() {
+    Collection<Map<String, String>> watchedVersions = new LinkedList<>();
+    MockConfigWatcher watcher = new MockConfigWatcher(false, createResponses()) {
+      @Override
+      public DeltaWatch createDeltaWatch(DeltaXdsRequest request, String requesterVersion,
+                                        Map<String, String> resourceVersions,
+                                        Set<String> pendingResources, boolean isWildcard,
+                                        Consumer<DeltaResponse> consumer, boolean hasClusterChanged) {
+        watchedVersions.add(new HashMap<>(resourceVersions));
+        return new DeltaWatch(request, resourceVersions, pendingResources, requesterVersion, isWildcard, consumer);
+      }
+    };
+    V3DiscoveryServer server = new V3DiscoveryServer(watcher);
+    grpcServer.getServiceRegistry().addService(server.getAggregatedDiscoveryServiceImpl());
+    StreamObserver<DeltaDiscoveryRequest> requests = AggregatedDiscoveryServiceGrpc
+        .newStub(grpcServer.getChannel()).deltaAggregatedResources(new StreamObserver<DeltaDiscoveryResponse>() {
+          @Override
+          public void onNext(DeltaDiscoveryResponse response) {
+            fail("The watcher should not send a response");
+          }
+
+          @Override
+          public void onError(Throwable error) {
+            fail("Delta ADS stream failed", error);
+          }
+
+          @Override
+          public void onCompleted() {
+          }
+        });
+
+    requests.onNext(DeltaDiscoveryRequest.newBuilder().setNode(NODE)
+        .setTypeUrl(Resources.V3.CLUSTER_TYPE_URL).putInitialResourceVersions(CLUSTER_NAME, "old-cluster").build());
+    requests.onNext(DeltaDiscoveryRequest.newBuilder().setNode(NODE)
+        .setTypeUrl(Resources.V3.LISTENER_TYPE_URL).putInitialResourceVersions(LISTENER_NAME, "old-listener").build());
+    requests.onNext(DeltaDiscoveryRequest.newBuilder().setNode(NODE)
+        .setTypeUrl(Resources.V3.CLUSTER_TYPE_URL).putInitialResourceVersions(CLUSTER_NAME, "ignored").build());
+    requests.onCompleted();
+
+    assertThat(watchedVersions).containsExactly(
+        java.util.Collections.singletonMap(CLUSTER_NAME, "old-cluster"),
+        java.util.Collections.singletonMap(LISTENER_NAME, "old-listener"),
+        java.util.Collections.singletonMap(CLUSTER_NAME, "old-cluster"));
+  }
 
   @Test
   public void testAggregatedHandler() throws InterruptedException {

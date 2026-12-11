@@ -297,7 +297,9 @@ public final class ControlPlaneMain {
     exchange.close();
   }
 
-  /** Builds the SDS Secret for {@link #SECRET_NAME} from cert{version}.pem / key{version}.pem under certDir. */
+  /**
+   * Builds the SDS Secret for {@link #SECRET_NAME} from cert{version}.pem / key{version}.pem under certDir.
+   */
   private static Secret buildSecret(String certDir, int version) throws java.io.IOException {
     String cert = new String(Files.readAllBytes(Paths.get(certDir, "cert" + version + ".pem")),
         StandardCharsets.UTF_8);
@@ -351,7 +353,9 @@ public final class ControlPlaneMain {
         .build();
   }
 
-  /** Per-vhost local rate limit: {@code rps} requests per 60s, fully enabled and enforced (HTTP 429 over limit). */
+  /**
+   * Per-vhost local rate limit: {@code rps} requests per 60s, fully enabled and enforced (HTTP 429 over limit).
+   */
   private static LocalRateLimit localRateLimit(int rps) {
     RuntimeFractionalPercent hundred = RuntimeFractionalPercent.newBuilder()
         .setDefaultValue(FractionalPercent.newBuilder()
